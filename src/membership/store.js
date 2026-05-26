@@ -9,6 +9,7 @@ const DEFAULT = {
   memberDurationSnapshots: {},     // ytChannelId → { lastSeenMonths, lastSeenTier }
   lockdownState: null,             // null or { mode, channelIds, startedAt }
   poeBaselined: false,             // PoE poller has done its silent first-run baseline
+  poeForumBaselined: false,        // forum source (added later) has been seeded silently
   poeSeenIds: [],                  // capped list of PoE update IDs already posted
 };
 
