@@ -70,6 +70,27 @@ const client = new Client({
 let notificationChannel = null;
 let lastVideoId = null;
 
+// An 'error' event with no listener, or an unhandled rejection, would otherwise
+// take the whole process down. Both are survivable, so log and alert instead.
+client.on('error', (error) => {
+  console.error('❌ Discord client error:', error);
+  notifyOps(client, 'client_error', `⚠️ **Discord client error:** \`${String(error?.message ?? error).slice(0, 500)}\``);
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('❌ Unhandled rejection:', reason);
+  notifyOps(client, 'unhandled_rejection', `⚠️ **Unhandled rejection:** \`${String(reason?.message ?? reason).slice(0, 500)}\``);
+});
+
+// State is unknown after an uncaught exception, so alert and exit; Railway
+// restarts the process. The timer caps how long the alert can delay the exit.
+process.on('uncaughtException', (error) => {
+  console.error('❌ Uncaught exception:', error);
+  setTimeout(() => process.exit(1), 5000);
+  notifyOps(client, 'uncaught_exception', `🚨 **Bot crashed, restarting:** \`${String(error?.message ?? error).slice(0, 500)}\``)
+    .finally(() => process.exit(1));
+});
+
 client.once('ready', async () => {
   console.log(`✅ Bot logged in as ${client.user.tag}`);
 
@@ -201,8 +222,16 @@ async function sendVideoNotification(video, feed) {
   }
 }
 
+// The test endpoints post (and ping) for real, so they need ?key=TEST_ENDPOINT_KEY.
+// With no key configured they are off.
+function requireTestKey(req, res, next) {
+  const key = process.env.TEST_ENDPOINT_KEY;
+  if (!key || req.query.key !== key) return res.status(404).json({ error: 'Not found' });
+  next();
+}
+
 // Test endpoint to manually trigger notification with latest video
-app.get('/test', async (req, res) => {
+app.get('/test', requireTestKey, async (req, res) => {
   try {
     const feed = await parser.parseURL(process.env.YOUTUBE_RSS_URL);
 
@@ -232,7 +261,7 @@ app.get('/test', async (req, res) => {
 });
 
 // Test endpoint — force-posts the latest PoE patch note for each game
-app.get('/test-poe', async (req, res) => {
+app.get('/test-poe', requireTestKey, async (req, res) => {
   try {
     const result = await postLatestForTest(client);
     if (result.error) return res.status(502).json({ success: false, ...result });
