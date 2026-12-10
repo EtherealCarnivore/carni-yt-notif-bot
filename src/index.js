@@ -174,7 +174,7 @@ async function checkForNewVideos() {
 async function sendVideoNotification(video, feed) {
   if (!notificationChannel) {
     console.error('❌ Notification channel not available');
-    return;
+    return { ok: false, error: 'Notification channel not available' };
   }
 
   // Extract video ID from the link
@@ -194,8 +194,10 @@ async function sendVideoNotification(video, feed) {
   try {
     await notificationChannel.send({ content, components });
     console.log(`✅ Notification sent for: ${video.title}`);
+    return { ok: true };
   } catch (error) {
     console.error('❌ Error sending notification:', error.message);
+    return { ok: false, error: error.message };
   }
 }
 
@@ -214,10 +216,13 @@ app.get('/test', async (req, res) => {
       return res.status(500).json({ error: 'Bot not connected to channel' });
     }
 
-    await sendVideoNotification(latestVideo, feed);
+    const result = await sendVideoNotification(latestVideo, feed);
 
-    res.json({
-      success: true,
+    res.status(result.ok ? 200 : 502).json({
+      success: result.ok,
+      ...(result.ok ? {} : { error: result.error }),
+      channel: notificationChannel.name,
+      channelId: notificationChannel.id,
       video: latestVideo.title,
       url: `https://www.youtube.com/watch?v=${latestVideo.id.split(':').pop()}`
     });
