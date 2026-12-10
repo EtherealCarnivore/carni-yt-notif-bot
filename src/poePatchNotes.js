@@ -11,7 +11,7 @@
 //     "Content Update" announcement, the forum owns the granular notes/hotfixes.
 //
 // Seen-IDs persist in the store so a restart/redeploy never silently swallows
-// an update that dropped while the bot was down.
+// an update that dropped while the bot was down, up to MAX_POST_AGE_MS old.
 
 import Parser from 'rss-parser';
 import { EmbedBuilder } from 'discord.js';
@@ -31,6 +31,9 @@ const FORUM_UA = process.env.POE_FORUM_USER_AGENT ||
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const INTERVAL_MS = Number(process.env.POE_CHECK_INTERVAL_MIN || 10) * 60_000;
 const SEEN_CAP = 300;
+// Unseen items older than this are marked seen without posting, so coming back
+// from a long outage doesn't dump (and ping for) the whole backlog.
+const MAX_POST_AGE_MS = Number(process.env.POE_MAX_POST_AGE_HOURS || 48) * 60 * 60_000;
 
 let running = false;
 
@@ -276,8 +279,13 @@ async function poll(client) {
     // configured channel must NOT consume the update — leave it unseen so the
     // next poll retries it. Items still in the source feed will be re-attempted
     // until they post or scroll out of the fetch window.
-    const newlySeen = [];
+    const cutoff = Date.now() - MAX_POST_AGE_MS;
+    const stale = fresh.filter(i => i.date.getTime() < cutoff);
+    if (stale.length > 0) console.log(`🎮 Skipping ${stale.length} PoE update(s) past the max post age`);
+
+    const newlySeen = stale.map(i => i.id);
     for (const item of fresh) {
+      if (item.date.getTime() < cutoff) continue;
       try {
         // Forum items carry no body from the list page — fetch a preview now.
         if (item.id.startsWith('forum_') && !item.desc) {
